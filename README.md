@@ -4,7 +4,9 @@ One Next.js application for the School, Red House, Blue House, Green House and Y
 
 ## Preview
 
-Use **Try a sample ballot** for a walkthrough with fictional candidates. You can also pick a house and try its sample ballot. This never sends selections to the server. Without complete server configuration, setup and voting remain unavailable.
+The root page is a browser-only practice machine. Use the sample password shown at startup, keep the prefilled fictional teacher address and enter the on-screen code. No email goes out. Select a station and start the first ballot. Use number keys and Enter or the large blue keys. Each subsequent ballot requires a fresh unlock. To switch stations, end the practice session on the locked screen. Moderator on the station picker lets you rehearse special cases or enable “None of these”.
+
+The sample adapter lives in app/machineData.ts. Its practice checks and local station counter are for demonstration only. No candidate selections are saved. Use the previous server prototype at /staff separately. The instructions below apply to that server prototype only. Connecting the new machine to real voting requires replacing the practice adapter and testing the complete installation before election day.
 
 For local work use Node.js 24, then run `npm ci` and `npm run dev`. Run `npm test` for the disposable PostgreSQL test. Use `npm run build` followed by `npx playwright test` for the walkthrough with Chrome installed.
 

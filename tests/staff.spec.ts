@@ -7,8 +7,9 @@ test("the five stations and a complete sample ballot without saving votes", asyn
   page.on("request", (req) => {
     if (req.method() === "POST") requests.push(req.postDataJSON().op);
   });
+  page.setDefaultTimeout(9000);
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto("http://127.0.0.1:3086/", { waitUntil: "networkidle" });
+  await page.goto("http://127.0.0.1:3096/staff", { waitUntil: "networkidle" });
   await expect(page.locator(".station")).toHaveCount(5);
   await page.screenshot({ path: ".test-output/home.png" });
   const click = async (name: string) =>
@@ -32,6 +33,7 @@ test("the five stations and a complete sample ballot without saving votes", asyn
   await click("Cast vote");
   await expect(page.getByText("Walkthrough complete")).toBeVisible();
   await click("Exit walkthrough");
+  page.setDefaultTimeout(9000);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.screenshot({ path: ".test-output/mobile.png", fullPage: true });
   await click("Try a sample ballot");

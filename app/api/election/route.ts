@@ -21,6 +21,7 @@ const name = z.string().trim().min(1).max(90);
 const asset = z.string().regex(/^[a-f0-9-]{36}\.webp$/);
 const photo = z.union([asset, z.literal("")]);
 const configSchema = z.object({
+  nota: z.boolean().optional(),
   school: name,
   title: name,
   logo: photo,
@@ -33,7 +34,13 @@ const configSchema = z.object({
             hidden: z.boolean(),
             candidates: z
               .array(
-                z.object({ id: z.uuid(), name, hidden: z.boolean(), photo }),
+                z.object({
+                  id: z.uuidv4(),
+                  grade: z.string().max(30).optional(),
+                  name,
+                  hidden: z.boolean(),
+                  photo,
+                }),
               )
               .max(8),
           }),
@@ -78,7 +85,10 @@ function access(req: NextRequest, db: NonNullable<ReturnType<typeof store>>) {
   const tok = digest("session:" + (req.cookies.get(cookie)?.value || ""));
   return async (op: string, p: Record<string, unknown> = {}) => {
     const { data, error } = await db.rpc("school_vote", { op, tok, p });
-    if (error || !data) throw Error("Database unavailable");
+    if (error || !data) {
+      console.error("Election database request failed", error?.code);
+      throw Error("Database unavailable");
+    }
     return data;
   };
 }
@@ -140,7 +150,7 @@ export async function POST(req: NextRequest) {
     const type = req.headers.get("content-type");
     if (type?.startsWith("image/")) {
       const s = await run("status");
-      if (s.role !== "moderator" || s.phase !== "Practice")
+      if (s.role !== "moderator" || s.phase !== "Practice" || s.frozen)
         return fail("No access.", 403);
       const bytes = await req.arrayBuffer();
       if (bytes.byteLength > 4000000) return fail("Use an image under 4 MB.");
@@ -162,7 +172,9 @@ export async function POST(req: NextRequest) {
       return reply({ file });
     }
     if (!type?.startsWith("application/json")) return fail("Invalid request.");
-    const b = await req.json();
+    const b = z
+      .record(z.string(), z.unknown())
+      .parse(await req.json()) as Record<string, any>;
     const op = b.op;
     const password = async (secret: string) => {
       if (
@@ -195,11 +207,70 @@ export async function POST(req: NextRequest) {
           secure: process.env.NODE_ENV === "production",
           sameSite: "strict",
           path: "/",
-          maxAge: 86400,
+          maxAge: 43200,
         });
       return response;
     };
-    if (op === "status") return reply(await run(op));
+    if (op === "status") {
+      const response = reply(await run(op));
+      if (!req.cookies.has("device"))
+        response.cookies.set("device", randomUUID(), {
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "strict",
+          httpOnly: true,
+          maxAge: 86400,
+          path: "/",
+        });
+      return response;
+    }
+    if (["gate", "cancel", "unlock"].includes(op)) {
+      const device = digest(
+        "device:" + (req.cookies.get("device")?.value || ip),
+      );
+      const valid = timingSafeEqual(
+        Buffer.from(digest(process.env.MACHINE_PASSWORD!)),
+        Buffer.from(digest(z.string().max(512).parse(b.password))),
+      );
+      if (op === "gate") return await login(op, { valid, device });
+      return reply(
+        await run(op, {
+          valid,
+          device,
+          ...(op === "unlock"
+            ? { lock: z.uuid().parse(b.lock) }
+            : { grant: z.uuid().parse(b.grant) }),
+        }),
+      );
+    }
+    if (op === "issue") {
+      const code = randomInt(1000000).toString().padStart(6, "0");
+      const result = await run(op, { digest: digest("backup:" + code) });
+      return reply(result.ok ? { code } : result);
+    }
+    if (op === "redeem") {
+      const code = z
+        .string()
+        .regex(/^\d{6}$/)
+        .parse(b.code);
+      return await login(op, { digest: digest("backup:" + code) });
+    }
+    if (op === "assign") {
+      const result = await run(op, {
+        station: z.int().min(0).max(4).parse(b.station),
+        confirm: b.confirm === true,
+      });
+      const response = reply(result);
+      const raw = req.cookies.get(cookie)?.value;
+      if (raw && result.role === "station")
+        response.cookies.set(cookie, raw, {
+          secure: process.env.NODE_ENV === "production",
+          httpOnly: true,
+          sameSite: "strict",
+          path: "/",
+          maxAge: 43200,
+        });
+      return response;
+    }
     if (op === "logout") {
       const response = reply(await run(op));
       response.cookies.delete(cookie);
@@ -216,30 +287,30 @@ export async function POST(req: NextRequest) {
         .max(254)
         .parse(String(b.email).trim().toLowerCase());
       if (op === "request") {
-        if (
-          (await limited("send:" + ip, 30)) ||
-          (await limited("send:" + email, 3))
-        )
-          return slow();
         const code = randomInt(1000000).toString().padStart(6, "0");
         const result = await run(op, {
           email,
+          address: digest("address:" + email),
           digest: digest(email + ":" + code),
         });
-        if (result.send) await sendCode(email, code);
-        return reply({ ok: true });
+        if (result.error) return reply(result);
+        if (result.send) {
+          try {
+            await sendCode(email, code);
+          } catch {
+            console.error("Election SMTP delivery failed");
+          }
+        }
+        return reply({
+          message: "If this email is registered, a code is on its way.",
+        });
       }
       if (op === "verify") {
-        if (await limited("verify:" + ip, 40)) return slow();
         const code = z
           .string()
           .regex(/^\d{6}$/)
           .parse(b.code);
-        return await login(op, {
-          email,
-          digest: digest(email + ":" + code),
-          station: z.int().min(0).max(4).nullable().parse(b.station),
-        });
+        return await login(op, { email, digest: digest(email + ":" + code) });
       }
       return reply(await run(op, { email }));
     }
@@ -258,37 +329,53 @@ export async function POST(req: NextRequest) {
         await run(op, { config, version: z.uuid().parse(b.version) }),
       );
     }
-    if (op === "release")
-      return reply(
-        await run(op, { station: z.int().min(0).max(4).parse(b.station) }),
-      );
-    if (op === "open" || op === "close")
-      return reply(await run(op, { version: z.uuid().parse(b.version) }));
-    if (op === "unlock" || op === "cancel") {
-      const denied = await password(process.env.MACHINE_PASSWORD!);
-      if (denied) return denied;
-      return reply(
-        await run(
-          op,
-          op === "unlock"
-            ? { lock: z.uuid().parse(b.lock) }
-            : { grant: z.uuid().parse(b.grant) },
-        ),
-      );
+    if (
+      [
+        "zero",
+        "zeros",
+        "resume",
+        "open",
+        "close",
+        "reopen",
+        "results",
+        "delete",
+        "purge",
+      ].includes(op)
+    ) {
+      const result = await run(op, {
+        version: z.uuid().parse(b.version),
+        confirm: z.string().max(10).optional().parse(b.confirm),
+        ack: b.ack === true,
+      });
+      if (result.purge) {
+        const bucket = db.storage.from("election-images");
+        for (let i = 0; i < 50; i++) {
+          const { data: files, error } = await bucket.list("", { limit: 100 });
+          if (error) break;
+          if (!files.length) return reply({ ok: true });
+          const { error: failed } = await bucket.remove(
+            files.map((f) => f.name),
+          );
+          if (failed) break;
+        }
+        return fail(
+          "Database cleared. Retry photo cleanup in election controls.",
+        );
+      }
+      return reply(result);
     }
-    if (op === "receipt" || op === "cast")
+    if (op === "cast")
       return reply(
-        await run(op, {
+        await run("cast", {
           grant: z.uuid().parse(b.grant),
-          ...(op === "cast"
-            ? { choices: z.array(z.uuid()).max(20).parse(b.choices) }
-            : {}),
+          choices: z.array(z.uuid()).max(20).parse(b.choices),
         }),
       );
     return fail("Unknown action.");
   } catch (err) {
     if (err instanceof z.ZodError)
       return fail("Check that every field is filled in correctly.");
+    console.error("Election request failed");
     return fail(
       "Could not confirm the request. Check your connection and try again.",
       503,

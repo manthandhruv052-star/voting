@@ -7,6 +7,8 @@ export const names = [
 ];
 export const tones = ["#5045c9", "#c63844", "#1865c8", "#088462", "#a76a02"];
 export type Candidate = {
+  grade?: string;
+  none?: boolean;
   id: string;
   name: string;
   photo: string;
@@ -14,6 +16,7 @@ export type Candidate = {
 };
 export type Post = { name: string; hidden: boolean; candidates: Candidate[] };
 export type Config = {
+  nota?: boolean;
   school: string;
   title: string;
   logo: string;
@@ -21,7 +24,20 @@ export type Config = {
 };
 export type State = {
   phase: "Practice" | "Open" | "Closed";
-  role?: "station" | "teacher" | "moderator";
+  role?: "station" | "teacher" | "moderator" | "gate" | "setup";
+  frozen?: boolean;
+  seen?: boolean;
+  erased?: boolean;
+  empty?: boolean;
+  count?: number;
+  stations?: Array<{
+    id: number;
+    active: boolean;
+    busy: boolean;
+    ballots: number;
+    cancelled: number;
+  }>;
+  history?: Array<{ actor: string; action: string; occurred: string }>;
   school: string;
   title: string;
   logo?: string;

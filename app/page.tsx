@@ -3,17 +3,14 @@ import "@fontsource-variable/archivo/standard.css";
 import "@fontsource-variable/sometype-mono/wght.css";
 import "./machine.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  colours,
-  names,
-  data,
-  races,
-  school,
-  phases,
-  type Mode,
-} from "./machineData";
-
+import { api, photoUrl } from "./client";
+import { names, initial, type State } from "./model";
+import { Management } from "./Management";
+import { Controls } from "./Controls";
+const colours = ["#1D2433", "#A8141A", "#153F94", "#0C5F36", "#F2B705"];
 type View =
+  | "backup"
+  | "admin"
   | "password"
   | "email"
   | "code"
@@ -66,7 +63,8 @@ function Crest() {
     </svg>
   );
 }
-function Photo() {
+function Photo({ file }: { file: string }) {
+  if (file) return <img className="portrait" alt="" src={photoUrl(file)} />;
   return (
     <svg className="portrait" viewBox="0 0 120 120" aria-hidden>
       <rect width="120" height="120" fill="#dce0e4" />
@@ -80,10 +78,13 @@ function Photo() {
 export default function Machine() {
   const [view, go] = useState<View>("password"),
     [id, pick] = useState(0),
-    [mode, phase] = useState<Mode>("Practice"),
-    [nota, toggle] = useState(false);
+    [state, save] = useState<State>(initial),
+    [busy, wait] = useState(false),
+    [cooldown, delay] = useState(0);
+  const mode = state.phase,
+    school = state.school;
   const [error, warn] = useState(""),
-    [code, setCode] = useState(""),
+    [email, address] = useState(""),
     [seconds, tick] = useState(0),
     [online, net] = useState(true);
   const [count, total] = useState(0),
@@ -96,7 +97,10 @@ export default function Machine() {
   const grant = useRef(""),
     sending = useRef(false),
     issued = useRef(0);
-  const posts = races(id, nota),
+  const posts = (state.posts || []).map((p) => ({
+      title: p.name,
+      people: p.candidates.map((c, i) => ({ ...c, serial: i + 1 })),
+    })),
     post = posts[index],
     station = names[id];
   const common = [
@@ -105,6 +109,8 @@ export default function Machine() {
     "code",
     "home",
     "moderator",
+    "admin",
+    "backup",
     "results",
   ].includes(view);
   const locked = view === "locked",
@@ -125,25 +131,80 @@ export default function Machine() {
     clear();
     screen("locked");
   }
-  function start() {
+  const mutex = useRef(false);
+  async function run(action: () => Promise<void>) {
+    if (mutex.current) return;
+    mutex.current = true;
+    wait(true);
+    warn("");
     try {
-      const s = data.unlock();
-      grant.current = s.grant!;
-      clearChoices();
-      screen("ballot");
-    } catch {
-      warn("This station has an unfinished ballot. Reload to ask the teacher.");
+      await action();
+    } catch (err) {
+      const e = err as Error & { wait?: number };
+      if (e.wait) delay(e.wait);
+      warn(
+        e instanceof TypeError
+          ? "Check your connection and try again."
+          : e.message,
+      );
+    } finally {
+      mutex.current = false;
+      wait(false);
     }
+  }
+  function load(s: State) {
+    clear();
+    save(s);
+    total(s.count || 0);
+    pick(s.station ?? 0);
+    if (s.role === "station") {
+      grant.current = s.grant || "";
+      screen(s.grant ? "ballot" : "locked");
+    } else
+      screen(
+        s.role === "gate"
+          ? "email"
+          : s.role === "teacher" || s.role === "setup"
+            ? "home"
+            : s.role === "moderator"
+              ? "moderator"
+              : "password",
+      );
+  }
+  async function refresh() {
+    const next = await api("status");
+    if (next.role !== state.role) load(next);
+    else save(next);
+  }
+  async function signOut() {
+    await api("logout");
+    location.replace("/");
+  }
+  async function start() {
+    let result = await api("assign", { station: id });
+    if (result.conflict) {
+      if (
+        !confirm(
+          "Another laptop is running " +
+            station +
+            ". Replace it and cancel its unfinished ballot?",
+        )
+      )
+        return;
+      result = await api("assign", { station: id, confirm: true });
+    }
+    load(result);
   }
   function clearChoices() {
     set([]);
     step(0);
     edit(false);
   }
-  function send() {
-    setCode(data.code());
+  async function send(value: string) {
+    await api("request", { email: value });
+    address(value);
     issued.current = Date.now();
-    tick(30);
+    tick(60);
     screen("code");
   }
   function select(i: number) {
@@ -183,10 +244,19 @@ export default function Machine() {
     sending.current = true;
     try {
       if (!navigator.onLine) throw Error();
-      const s = await data.cast(grant.current, answers);
+      const s = await api("cast", {
+        grant: grant.current,
+        choices: posts.map((p, i) => p.people[answers[i]].id),
+      });
+      if (!["recorded", "already recorded"].includes(s.status)) throw Error();
+
       total(s.count);
       screen("printing");
-    } catch {
+    } catch (err) {
+      if ((err as { rejected?: boolean }).rejected) {
+        location.reload();
+        return;
+      }
       sending.current = false;
       screen("retry");
     }
@@ -196,44 +266,60 @@ export default function Machine() {
       fs = () => expand(!!document.fullscreenElement);
     update();
     fs();
-    const restore = () => {
-      const s = data.read();
-      if (s) {
-        pick(s.id);
-        phase(s.mode);
-        toggle(s.nota);
-        total(s.count);
-        if (s.grant) {
-          grant.current = s.grant;
-          cancel(false);
-          screen("timeout");
-        } else lock();
-      } else {
-        clear();
-        screen("password");
-      }
+    void run(async () => load(await api("status")));
+    const restore = (e: PageTransitionEvent) => {
+      if (e.persisted) location.reload();
     };
-    restore();
-    const storage = (e: StorageEvent) => {
-      if (e.key === "school-rehearsal-v2") restore();
-    };
-    window.addEventListener("storage", storage);
+    window.addEventListener("pageshow", restore);
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     document.addEventListener("fullscreenchange", fs);
     return () => {
-      window.removeEventListener("storage", storage);
+      window.removeEventListener("pageshow", restore);
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
       document.removeEventListener("fullscreenchange", fs);
     };
   }, []);
   useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => delay(cooldown - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+  useEffect(() => {
+    if (
+      state.role !== "station" ||
+      ["printing", "done", "retry"].includes(view)
+    )
+      return;
+    let live = true;
+    const timer = setInterval(async () => {
+      if (mutex.current || sending.current) return;
+      try {
+        const next = await api("status");
+        if (
+          live &&
+          !mutex.current &&
+          !sending.current &&
+          (next.version !== state.version ||
+            next.grant !== state.grant ||
+            next.role !== state.role ||
+            next.lock !== state.lock)
+        )
+          load(next);
+      } catch {}
+    }, 8000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [view, state]);
+  useEffect(() => {
     if (view !== "code") return;
     const timer = setInterval(
       () =>
         tick(
-          Math.max(0, 30 - Math.floor((Date.now() - issued.current) / 1000)),
+          Math.max(0, 60 - Math.floor((Date.now() - issued.current) / 1000)),
         ),
       500,
     );
@@ -303,7 +389,10 @@ export default function Machine() {
       return () => clearTimeout(timer);
     }
     if (view === "done") {
-      const timer = setTimeout(lock, 4000);
+      const timer = setTimeout(() => {
+        lock();
+        void run(async () => load(await api("status")));
+      }, 4000);
       return () => clearTimeout(timer);
     }
   }, [view]);
@@ -314,17 +403,21 @@ export default function Machine() {
   );
   const title = (
     <div className="school">
-      <Crest />
+      {state.logo ? (
+        <img className="crest" src={photoUrl(state.logo)} alt="" />
+      ) : (
+        <Crest />
+      )}
       {school}
     </div>
   );
   const problem = !online
     ? "No internet. Reconnect to unlock."
-    : mode === "Not open"
+    : state.frozen
       ? "Voting is not open yet."
       : mode === "Closed"
         ? "Voting is closed."
-        : mode === "No candidates"
+        : state.empty
           ? "No candidates at this station."
           : null;
   const card = (heading: string, content: ReactNode) => (
@@ -341,23 +434,28 @@ export default function Machine() {
         const input = e.currentTarget.elements.namedItem(
           "pass",
         ) as HTMLInputElement;
-        const ok = data.accepts(input.value);
+        const password = input.value;
         input.value = "";
         input.focus();
-        if (!ok) {
-          warn("That password is not correct. Try again.");
-          return;
-        }
         sound();
-        if (timeout) {
-          data.cancel();
-          lock();
-        } else if (locked) start();
-        else screen("email");
+        void run(async () => {
+          if (timeout || locked) {
+            load(
+              await api(timeout ? "cancel" : "unlock", {
+                password,
+                grant: grant.current,
+                lock: state.lock,
+              }),
+            );
+            return;
+          }
+          await api(view === "admin" ? "admin" : "gate", { password });
+          load(await api("status"));
+        });
       }}
     >
       <label>
-        Machine password
+        {view === "admin" ? "Moderator password" : "Machine password"}
         <input
           autoFocus
           name="pass"
@@ -367,17 +465,46 @@ export default function Machine() {
         />
       </label>
       {note}
-      <button className="key">
-        {timeout ? "Cancel ballot" : locked ? "Unlock one ballot" : "Continue"}
+      <button className="key" disabled={busy || cooldown > 0}>
+        {cooldown
+          ? `Wait ${cooldown}s`
+          : timeout
+            ? "Cancel ballot"
+            : locked
+              ? "Unlock one ballot"
+              : "Continue"}
       </button>
     </form>
   );
+  if ((view === "moderator" || view === "results") && state.config)
+    return (
+      <main>
+        <div className="actions">
+          <button className="link" onClick={() => run(signOut)}>
+            Sign out
+          </button>
+          {state.role === "teacher" && (
+            <button className="link" onClick={() => screen("home")}>
+              Stations
+            </button>
+          )}
+        </div>
+        {note}
+        {state.role === "moderator" ? (
+          <Management s={state} busy={busy} refresh={refresh} run={run} />
+        ) : (
+          <Controls s={state} busy={busy} refresh={refresh} run={run} />
+        )}
+      </main>
+    );
   return (
     <div
       className={"machine " + (common ? "neutral" : id === 4 ? "yellow" : "")}
       style={{ backgroundColor: colours[common ? 0 : id] }}
     >
-      <div className="practice">PRACTICE, votes do not count</div>
+      {mode === "Practice" && (
+        <div className="practice">PRACTICE, votes do not count</div>
+      )}
       <div className="unit">
         {common ? title : <div className="stationTitle">{station}</div>}
         {locked && <div className="counter">Ballots today: {count}</div>}
@@ -386,9 +513,19 @@ export default function Machine() {
             "Start this laptop",
             <>
               {password}
-              <p>
-                Sample password: <strong>practice</strong>
-              </p>
+              <button className="textBtn" onClick={() => screen("admin")}>
+                Moderator
+              </button>
+            </>,
+          )}
+        {view === "admin" &&
+          card(
+            "Moderator",
+            <>
+              {password}
+              <button className="textBtn" onClick={() => screen("password")}>
+                Back
+              </button>
             </>,
           )}
         {view === "email" &&
@@ -397,67 +534,70 @@ export default function Machine() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (
-                  !data.registered(
-                    String(new FormData(e.currentTarget).get("email")),
-                  )
-                ) {
-                  warn("Use teacher@example.org for this practice session.");
-                  return;
-                }
-                send();
+                const value = String(
+                  new FormData(e.currentTarget).get("email"),
+                );
+                void run(() => send(value));
               }}
             >
               <label>
                 Teacher email
-                <input
-                  type="email"
-                  name="email"
-                  autoFocus
-                  required
-                  defaultValue="teacher@example.org"
-                />
+                <input name="email" type="email" autoFocus required />
               </label>
               {note}
-              <button className="key">Get practice code</button>
-              <p>Practice only. No email will be sent.</p>
+              <button disabled={busy} className="key">
+                Send code
+              </button>
+              <button
+                type="button"
+                className="textBtn"
+                onClick={() => screen("backup")}
+              >
+                Use backup code
+              </button>
             </form>,
           )}
-        {view === "code" &&
+        {(view === "code" || view === "backup") &&
           card(
-            "Enter the 6-digit code",
+            view === "code" ? "Enter the 6-digit code" : "Enter backup code",
             <>
-              <p>
-                Practice code: <strong>{code}</strong>
-              </p>
+              {view === "code" && (
+                <p>If this email is registered, a code is on its way.</p>
+              )}
               <input
-                key={code}
-                aria-label="Verification code"
                 autoFocus
                 className="digits"
-                inputMode="numeric"
+                aria-label="Verification code"
                 autoComplete="one-time-code"
+                inputMode="numeric"
                 onChange={(e) => {
                   const input = e.currentTarget;
                   input.value = input.value.replace(/\D/g, "").slice(0, 6);
-                  warn("");
                   if (input.value.length === 6) {
-                    if (
-                      input.value === code &&
-                      Date.now() - issued.current < 600000
-                    ) {
-                      setCode("");
-                      screen("home");
-                    } else {
-                      input.select();
-                      warn("Check the code and try again.");
-                    }
+                    const code = input.value;
+                    input.select();
+                    void run(async () => {
+                      await api(view === "backup" ? "redeem" : "verify", {
+                        email,
+                        code,
+                      });
+                      load(await api("status"));
+                    });
                   }
                 }}
               />
               {note}
-              <button className="plain" disabled={seconds > 0} onClick={send}>
-                {seconds ? "Resend in " + seconds + "s" : "Send new code"}
+              {view === "code" && (
+                <button
+                  className="plain"
+                  disabled={busy || seconds > 0}
+                  onClick={() => run(() => send(email))}
+                >
+                  {seconds ? "Resend in " + seconds + "s" : "Send new code"}
+                </button>
+              )}
+              <button className="textBtn" onClick={() => screen("email")}>
+                Back
               </button>
             </>,
           )}
@@ -483,47 +623,6 @@ export default function Machine() {
             </div>
           </section>
         )}
-        {view === "moderator" &&
-          card(
-            "Practice settings",
-            <>
-              <label>
-                Station state
-                <select
-                  value={mode}
-                  onChange={(e) => phase(e.target.value as Mode)}
-                >
-                  {phases.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={nota}
-                  onChange={(e) => toggle(e.target.checked)}
-                />
-                Include “None of these”
-              </label>
-              <button className="key" onClick={() => screen("home")}>
-                Done
-              </button>
-            </>,
-          )}
-        {view === "results" &&
-          card(
-            "Results",
-            <>
-              <p>
-                Practice ballots do not count. Results are available after real
-                voting closes.
-              </p>
-              <button className="key" onClick={() => screen("home")}>
-                Back
-              </button>
-            </>,
-          )}
         {view === "setup" &&
           card(
             "Start this laptop",
@@ -554,9 +653,7 @@ export default function Machine() {
                 className="key"
                 onClick={() => {
                   sound();
-                  total(data.setup(id, mode, nota).count);
-                  if (problem) lock();
-                  else start();
+                  void run(start);
                 }}
               >
                 Start {station}
@@ -610,7 +707,11 @@ export default function Machine() {
                   onClick={() => select(i)}
                 >
                   <span className="serial">{c.serial}</span>
-                  {!c.none ? <Photo /> : <span className="skip" />}
+                  {!c.none ? (
+                    <Photo file={c.photo} />
+                  ) : (
+                    <span className="skip" />
+                  )}
                   <span className="identity" data-long={c.name.length > 30}>
                     {c.name}
                     <small>{c.grade}</small>
@@ -640,7 +741,7 @@ export default function Machine() {
               const c = p.people[answers[j]];
               return (
                 <div className="choice" key={j}>
-                  {!c.none && <Photo />}
+                  {!c.none && <Photo file={c.photo} />}
                   <div>
                     <strong>{p.title}</strong>
                     <br />
@@ -701,18 +802,21 @@ export default function Machine() {
         <div className="links">
           {view === "home" && (
             <>
-              <button onClick={() => screen("moderator")}>Moderator</button>
-              <button onClick={() => screen("results")}>Results</button>
+              {state.role === "teacher" && (
+                <button onClick={() => screen("results")}>
+                  Election controls and results
+                </button>
+              )}
+              <button onClick={() => run(signOut)}>Sign out</button>{" "}
             </>
           )}
           {locked && (
             <button
               onClick={() => {
-                data.reset();
-                screen("password");
+                void run(signOut);
               }}
             >
-              End practice session
+              End station session
             </button>
           )}
           {voting && (

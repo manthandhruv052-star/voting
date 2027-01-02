@@ -16,7 +16,7 @@ export function Management({ s, busy, refresh, run }: Props) {
   const [config, set] = useState(s.config!),
     [id, pick] = useState(0),
     [email, address] = useState("");
-  const [proof, zero] = useState<string[]>([]),
+  const [backup, issue] = useState(""),
     [saved, message] = useState("");
   const posts = config.stations[id];
   function update(fn: (copy: Config) => void) {
@@ -115,125 +115,14 @@ export function Management({ s, busy, refresh, run }: Props) {
         {s.school} · {s.phase}
       </p>
       <fieldset disabled={busy}>
-        {teacher ? (
-          <>
-            {s.phase !== "Closed" ? (
-              <>
-                <h3>Assigned stations</h3>
-                {names.map((n, i) => (
-                  <div key={n} className="row">
-                    <b>{n}</b>
-                    {s.active?.includes(i) ? (
-                      <button
-                        className="link"
-                        onClick={() => {
-                          if (
-                            confirm(
-                              "Release this laptop and cancel its unfinished ballot?",
-                            )
-                          )
-                            action("release", { station: i });
-                        }}
-                      >
-                        Release laptop
-                      </button>
-                    ) : (
-                      <span>Unassigned</span>
-                    )}
-                  </div>
-                ))}
-                {practice &&
-                  pending.map((a) => (
-                    <div className="row" key={a}>
-                      {a}
-                      <button
-                        className="link"
-                        onClick={() => action("approve", { email: a })}
-                      >
-                        Approve teacher
-                      </button>
-                    </div>
-                  ))}
-                <button
-                  className="primary"
-                  onClick={() => {
-                    if (
-                      confirm(
-                        practice
-                          ? "Delete practice votes, freeze the ballot and open voting?"
-                          : "Close voting permanently? All unfinished ballots will be cancelled.",
-                      )
-                    )
-                      void run(async () => {
-                        const r = await api(practice ? "open" : "close", {
-                          version: s.version,
-                        });
-                        if (practice) zero(r.zeros);
-                        else zero([]);
-                        await refresh();
-                      });
-                  }}
-                >
-                  {practice ? "Open voting" : "Close voting"}
-                </button>
-              </>
-            ) : (
-              <>
-                <h3>Final results</h3>
-                <button className="link" onClick={() => window.print()}>
-                  Print results
-                </button>
-              </>
-            )}
-            {proof.length > 0 && (
-              <>
-                <h3>Opening record · Starting totals</h3>
-                <p>These are the zeros confirmed at opening.</p>
-              </>
-            )}
-            {(s.totals || proof.length > 0) &&
-              s.config!.stations.map((st, i) => (
-                <article key={i}>
-                  <h3>{names[i]}</h3>
-                  {visible(st).map((p, j) => {
-                    const max = Math.max(
-                      ...p.candidates.map((c) => s.totals?.[c.id] || 0),
-                    );
-                    const winners = p.candidates.filter(
-                      (c) => s.totals?.[c.id] === max,
-                    );
-                    return (
-                      <section key={j}>
-                        <h4>{p.name}</h4>
-                        {p.candidates.map((c) => (
-                          <div className="row" key={c.id}>
-                            {c.name}
-                            <b>
-                              {proof.includes(c.id)
-                                ? "0"
-                                : p.candidates.length === 1
-                                  ? "Unopposed"
-                                  : s.totals?.[c.id]}
-                            </b>
-                          </div>
-                        ))}
-                        {s.totals && p.candidates.length > 1 && (
-                          <b>
-                            {!max
-                              ? "No votes"
-                              : (winners.length === 1
-                                  ? "Winner · "
-                                  : "Tie · ") +
-                                winners.map((c) => c.name).join(", ")}
-                          </b>
-                        )}
-                      </section>
-                    );
-                  })}
-                </article>
-              ))}
-          </>
-        ) : !practice ? (
+        <button
+          className="link"
+          onClick={() => run(async () => issue((await api("issue")).code))}
+        >
+          Generate one-time backup code
+        </button>
+        {backup && <p>Station setup only · {backup} · expires in 10 minutes</p>}
+        {!practice || s.frozen ? (
           <p>Editing is locked once voting opens.</p>
         ) : (
           <>
@@ -256,6 +145,15 @@ export function Management({ s, busy, refresh, run }: Props) {
                 />
               </label>
             </div>
+            <label>
+              <input
+                style={{ width: "auto" }}
+                type="checkbox"
+                checked={!!config.nota}
+                onChange={(e) => update((c) => (c.nota = e.target.checked))}
+              />{" "}
+              Include None of these
+            </label>
             <div className="tabs">
               {names.map((n, i) => (
                 <button key={n} aria-pressed={i === id} onClick={() => pick(i)}>
@@ -281,6 +179,12 @@ export function Management({ s, busy, refresh, run }: Props) {
                       placeholder="Candidate name"
                       value={c.name}
                       onChange={(e) => edit(() => (c.name = e.target.value))}
+                    />
+                    <input
+                      aria-label="Class"
+                      placeholder="Class (optional)"
+                      value={c.grade || ""}
+                      onChange={(e) => edit(() => (c.grade = e.target.value))}
                     />
                     {controls(p.candidates, k)}
                   </div>

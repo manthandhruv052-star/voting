@@ -17,6 +17,6 @@ export async function api(
   });
   const data = await res.json();
   if (!res.ok || data.error)
-    throw Error(data.error || "Connection interrupted.");
+    throw Object.assign(Error(data.error || "Connection interrupted."),{wait:data.wait, rejected:res.status<500});
   return data;
 }

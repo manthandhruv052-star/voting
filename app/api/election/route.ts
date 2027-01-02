@@ -84,7 +84,10 @@ function digest(value: string) {
 function access(req: NextRequest, db: NonNullable<ReturnType<typeof store>>) {
   const tok = digest("session:" + (req.cookies.get(cookie)?.value || ""));
   return async (op: string, p: Record<string, unknown> = {}) => {
-    const { data, error } = await db.rpc("school_vote", { op, tok, p });
+    const { data, error } = await db.rpc(
+      op === "report" || op === "decide" ? "school_report" : "school_vote",
+      { op, tok, p },
+    );
     if (error || !data) {
       console.error("Election database request failed", error?.code);
       throw Error("Database unavailable");
@@ -310,6 +313,22 @@ export async function POST(req: NextRequest) {
       }
       return reply(await run(op, { email }));
     }
+    if (op === "report" || op === "decide") {
+      const args =
+        op === "report"
+          ? {}
+          : {
+              post: z
+                .string()
+                .regex(/^[0-4]\/([1-9]|1[0-9]|20)$/)
+                .parse(b.post),
+              choice: z.string().uuid().parse(b.choice),
+              reason: z.string().trim().min(1).max(180).parse(b.reason),
+            };
+      return reply(
+        await run(op, { ...args, version: z.uuid().parse(b.version) }),
+      );
+    }
     if (op === "save") {
       const config = configSchema.parse(b.config);
       const ids = config.stations
@@ -333,7 +352,6 @@ export async function POST(req: NextRequest) {
         "open",
         "close",
         "reopen",
-        "results",
         "delete",
         "purge",
       ].includes(op)

@@ -37,6 +37,7 @@ test("PostgreSQL school machine", async (t) => {
     "001_schema",
     "002_machine",
     "20270102044458_ballot_editor",
+    "20270102053000_results",
   ])
     await sql(await readFile("supabase/migrations/" + file + ".sql", "utf8"));
   const call = async (op, tok, p = {}, db = pool) =>
@@ -47,6 +48,14 @@ test("PostgreSQL school machine", async (t) => {
         JSON.stringify(p),
       ])
     ).rows[0].result;
+  const report = async (op, tok, p) =>
+    (
+      await sql("select public.school_report($1,$2,$3) as r", [
+        op,
+        tok,
+        JSON.stringify(p),
+      ])
+    )[0].r;
   const status = (tok) => call("status", tok);
   const email = "staff@example.org",
     cred = { email, address: "hashed", digest: "sample-digest" };
@@ -159,7 +168,7 @@ test("PostgreSQL school machine", async (t) => {
     assert.ok((await call("open", tok)).error);
   };
   const choices = (i) => config.stations[i].map((p) => p.candidates[0].id);
-  if (editor || process.env.TEST_NEXT_ROUTES === "1")
+  if (process.env.TEST_REVEAL || editor || process.env.TEST_NEXT_ROUTES === "1")
     await t.test(
       "Next.js HTTP routes with temporary PostgreSQL and local RPC transport",
       async () => {
@@ -197,7 +206,9 @@ test("PostgreSQL school machine", async (t) => {
           let body = "";
           for await (const buf of req) body += buf;
           const { op, tok, p } = JSON.parse(body);
-          const result = await call(op, tok, p);
+          const result = await (
+            req.url.endsWith("school_report") ? report : call
+          )(op, tok, p);
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(result));
         });
@@ -219,6 +230,11 @@ test("PostgreSQL school machine", async (t) => {
         const server = createServer(app.getRequestHandler());
         const url = await listen(server);
         try {
+          if (process.env.TEST_REVEAL) {
+            const { project } = await import("./ui/project.mjs");
+            await project({ sql, url, files, config, report, status });
+            return;
+          }
           if (editor) {
             const { exercise } = await import("./ui/editor.mjs");
             await exercise(url, admin, password, files);
@@ -299,7 +315,7 @@ test("PostgreSQL school machine", async (t) => {
         }
       },
     );
-  if (editor) return;
+  if (editor || process.env.TEST_REVEAL) return;
   await t.test(
     "backup session cannot manage, refresh resumes, password delay, cancellation, replay protection",
     async () => {
@@ -383,6 +399,15 @@ test("PostgreSQL school machine", async (t) => {
       assert.equal((await status("m")).totals, undefined);
     },
   );
+  await t.test("report denied before closure", async () => {
+    assert.ok(
+      (
+        await report("report", "teacher", {
+          version: (await status("teacher")).version,
+        })
+      ).error,
+    );
+  });
   const tickets = [];
   tickets.push(
     await call("unlock", "s0", {
@@ -452,6 +477,23 @@ test("PostgreSQL school machine", async (t) => {
       await control("close", { confirm: "CLOSE" });
       assert.equal((await status("teacher")).totals, undefined);
       assert.ok((await control("results")).totals);
+      const v = { version: (await status("teacher")).version };
+      for (const tok of ["m", "s0", "another", "unknown"])
+        assert.ok((await report("report", tok, v)).error);
+      assert.equal(
+        (await report("report", "teacher", v)).counts["0/1"][choices(0)[0]],
+        2,
+      );
+      assert.ok(
+        (
+          await report("decide", "teacher", {
+            ...v,
+            post: "0/1",
+            choice: choices(0)[0],
+            reason: "not a tie",
+          })
+        ).error,
+      );
       assert.ok((await control("reopen")).error);
       assert.ok((await call("results", "m")).error);
       assert.ok((await control("delete", { confirm: "DELETE" })).purge);

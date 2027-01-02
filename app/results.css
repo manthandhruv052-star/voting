@@ -1,0 +1,213 @@
+.reports {
+  width: min(100%, 1020px);
+  margin: 20px auto;
+  color: #172338;
+}
+.reportTools,
+.reportBand,
+.reportTitle,
+.tieForm,
+.signatures {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.reportTools button,
+.tieForm button,
+.setupShow button:not(.primary, .link) {
+  padding: 12px 18px;
+  background: white;
+  border: 1px solid #adb6c3;
+  border-radius: 10px;
+}
+.reportTools button:last-child,
+.tieForm button {
+  background: #183f96;
+  color: white;
+}
+.sheet {
+  background: white;
+  border: 1px solid #d1d9e2;
+  border-radius: 20px;
+  margin-top: 24px;
+  padding: 36px;
+  overflow-wrap: anywhere;
+}
+.reportTitle {
+  font-size: 19px;
+  color: #53647a;
+}
+.reportBand {
+  border-left: 9px solid;
+  margin: 24px 0 10px;
+  padding-left: 14px;
+}
+.checkLine {
+  color: #08643f;
+  font-weight: 750;
+}
+.reports [role="alert"],
+.setupShow [role="alert"] {
+  color: #9a1914;
+  white-space: pre-line;
+}
+.resultPost {
+  margin-top: 26px;
+}
+.resultPost table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin: 12px 0;
+  table-layout: fixed;
+}
+.resultPost :is(td, th) {
+  padding: 9px 6px;
+  border-bottom: 1px solid #cbd3de;
+  text-align: right;
+}
+.resultPost th {
+  font-size: 15px;
+  color: #53647a;
+}
+.resultPost :is(th, td):first-child {
+  text-align: left;
+  width: 46%;
+}
+.resultPost :is(th, td):nth-child(2) {
+  width: 24%;
+}
+.resultPost td div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.resultPost img {
+  width: 52px;
+  border-radius: 6px;
+}
+.lamp {
+  display: inline-block;
+  border-radius: 50%;
+  background: #ff1914;
+  border: 3px solid #ffc1b3;
+  box-shadow:
+    0 0 14px #ff1914aa,
+    inset 0 2px 3px #ffdfb5;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.6em;
+  vertical-align: middle;
+}
+.won {
+  background: #f1f6ff;
+  font-weight: 850;
+}
+.tieForm {
+  margin-top: 14px;
+}
+.tieForm :is(input, select) {
+  font: inherit;
+  padding: 10px;
+  border: 1px solid #8294b0;
+  border-radius: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.signatures {
+  display: none;
+}
+.setupShow {
+  margin-top: 24px;
+}
+.setupShow h2 {
+  margin-top: 20px;
+}
+.setupShow label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 800;
+  margin: 0 0 18px;
+}
+.setupShow input[type="radio"] {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.setupShow button {
+  margin-right: 12px;
+}
+@page {
+  size: A4 portrait;
+  margin: 16mm;
+}
+@media print {
+  body:has(.reports) *,
+  body:has(.reports) {
+    background: white !important;
+    box-shadow: none !important;
+    color: black !important;
+    border-color: black !important;
+  }
+  body:has(.reports) main > *:not(.reports),
+  .reports > :not(.sheet),
+  .reports :is(img, .lamp, fieldset) {
+    display: none !important;
+  }
+  .reports,
+  .sheet {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    width: 100%;
+    font:
+      11pt/1.3 Arial,
+      sans-serif;
+  }
+  .sheet + .sheet {
+    break-before: page;
+  }
+  .reportBand {
+    margin: 6mm 0 2mm;
+    border-left: none;
+    padding: 0;
+    border-bottom: 2pt solid;
+  }
+  .reportBand h2 {
+    font-size: 23pt;
+  }
+  .reportTitle {
+    font-size: 12pt;
+  }
+  .reportTitle strong:after {
+    content: "  /  Election results";
+  }
+  .resultPost {
+    margin-top: 7mm;
+    break-inside: avoid;
+  }
+  .resultPost table {
+    margin: 2mm 0;
+  }
+  .resultPost h3 {
+    font-size: 15pt;
+  }
+  .resultPost :is(td, th) {
+    font-size: 10pt;
+    padding: 2mm;
+    border-bottom: 0.5pt solid;
+  }
+  .signatures {
+    display: flex;
+    padding-top: 22mm;
+    break-inside: avoid;
+  }
+  .signatures span {
+    border-top: 1pt solid;
+    width: 40%;
+    padding-top: 2mm;
+  }
+}

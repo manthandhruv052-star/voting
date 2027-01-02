@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { api } from "./client";
 import { names, visible, type State } from "./model";
+import { Results } from "./Results";
 export function Controls({
+  beep,
   s,
   run,
   refresh,
   busy,
 }: {
+  beep: (long?: boolean) => void;
   s: State;
   run: (fn: () => Promise<void>) => Promise<void>;
   refresh: () => Promise<void>;
@@ -15,6 +18,21 @@ export function Controls({
   const [totals, show] = useState<Record<string, number>>(),
     [issues, list] = useState<string[]>([]),
     [typed, input] = useState("");
+  const [mode, open] = useState<"sheet" | "setup" | null>(() =>
+    sessionStorage.getItem("assembly") ? "setup" : null,
+  );
+  if (mode && s.phase === "Closed" && s.role === "teacher" && !s.erased)
+    return (
+      <Results
+        initial={mode}
+        s={s}
+        beep={beep}
+        back={() => {
+          open(null);
+          void run(refresh);
+        }}
+      />
+    );
   const act = (op: string, params: Record<string, unknown> = {}) =>
     run(async () => {
       const args = { version: s.version, ...params };
@@ -145,16 +163,19 @@ export function Controls({
                         "Opening results permanently prevents reopening. Continue?",
                       )
                     )
-                      void act("results");
+                      open("sheet");
                   }}
                 >
                   Open results
                 </button>
+                <button className="primary" onClick={() => open("setup")}>
+                  Assembly reveal
+                </button>
               </>
             )}
-            {totals && (s.frozen || s.phase === "Closed") && (
+            {totals && s.frozen && (
               <>
-                <h2>{s.frozen ? "Zero check" : "Election results"}</h2>
+                <h2>Zero check</h2>
                 {s.config!.stations.map((st, i) => (
                   <article key={i}>
                     <h3>{names[i]}</h3>
@@ -189,13 +210,7 @@ export function Controls({
                     ))}
                   </article>
                 ))}
-                {s.frozen ? (
-                  confirmAction("OPEN")
-                ) : (
-                  <button className="link" onClick={() => window.print()}>
-                    Print results
-                  </button>
-                )}
+                {confirmAction("OPEN")}
               </>
             )}
             {s.phase === "Closed" && (

@@ -7,7 +7,7 @@ Keep all seven values private. Do not paste them into chat, a GitHub issue, a sc
 ### 1. Supabase
 
 1. If a dedicated project already exists, open it in the [Supabase dashboard](https://supabase.com/dashboard). Otherwise click **New project**, choose your organization and the Free plan, choose a name, generate and securely save a database password, select a nearby region and click **Create new project**. Stop if the dashboard quotes a cost you do not want.
-2. Wait for Healthy. Click **SQL Editor → New query**. On a fresh project run [001_schema.sql](supabase/migrations/001_schema.sql), [002_machine.sql](supabase/migrations/002_machine.sql), then [the ballot editor migration](supabase/migrations/20270102044458_ballot_editor.sql) in separate queries. Copy each complete file using GitHub’s Copy raw file button. Do not repeat completed migrations. These files target a fresh dedicated project, not an installation of the old prototype.
+2. Wait for Healthy. Click **SQL Editor → New query**. On a fresh project run [001_schema.sql](supabase/migrations/001_schema.sql), [002_machine.sql](supabase/migrations/002_machine.sql), [the ballot editor migration](supabase/migrations/20270102044458_ballot_editor.sql), then [the results migration](supabase/migrations/20270102053000_results.sql) in separate queries. Copy each complete file using GitHub’s Copy raw file button. Do not repeat completed migrations. These files target a fresh dedicated project, not an installation of the old prototype.
 3. For the first teacher only, open a new SQL query. Replace the example below with the school-approved teacher’s lowercase email and click **Run**. This gives that teacher authority to open, close, view results and delete an election. Skip if already registered.
 
 ```sql
@@ -67,4 +67,21 @@ For the moderator walkthrough, install Chrome and run the following after buildi
 $env:TEST_EDITOR='1'
 node --test tests/backend.mjs
 Remove-Item Env:TEST_EDITOR
+```
+
+## Results and assembly
+
+1. Sign in with a registered teacher's email code. Open **Election controls and results**. Close voting after the last ballot. Confirm that no students are still voting.
+2. To practise without seeing results, choose **Assembly reveal → Rehearse**. Rehearsal uses fictional names. Press Esc to return to setup. If the browser consumes Esc to exit fullscreen, press it again.
+3. In private, choose **Open results**. Opening real results or starting the real presentation prevents reopening voting. Compare the count checks. Resolve each tie using the school's decision and reason. Check before confirming, as the app records the decision permanently. A winning “None of these” leaves that post vacant.
+4. Use **Print result sheet** with A4 portrait and browser headers and footers turned off. **Download CSV** includes student names and counts. Keep both files private.
+5. Choose **Assembly reveal**, check the sound and leave **Winners only** selected unless the school agrees to publish all counts. Press **Start the reveal** and keep the connection until all presentation portraits load. Use Space, → or Page Down to advance. Use ← to go back. The poster stays on screen. Refreshing requires connectivity to check the teacher session again. Only the step and display options are kept in this tab.
+6. Disconnect the projector before returning to private results. Sign out of the teacher account when finished.
+
+For the projector test, install Chrome and run these commands after the production build. The test uses synthetic data and writes the screenshots, A4 PDF and CSV to `.test-output`.
+
+```powershell
+$env:TEST_REVEAL='1'
+node --test tests/backend.mjs
+Remove-Item Env:TEST_REVEAL
 ```

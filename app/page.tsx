@@ -156,11 +156,15 @@ function Machine({ preview, exit }: { preview?: State; exit?: () => void }) {
       screen(
         s.role === "gate"
           ? "email"
-          : s.role === "teacher" || s.role === "setup"
-            ? "home"
-            : s.role === "moderator"
-              ? "moderator"
-              : "password",
+          : s.role === "teacher" &&
+              s.phase === "Closed" &&
+              sessionStorage.getItem("assembly")
+            ? "results"
+            : s.role === "teacher" || s.role === "setup"
+              ? "home"
+              : s.role === "moderator"
+                ? "moderator"
+                : "password",
       );
   }
   async function refresh() {
@@ -169,6 +173,7 @@ function Machine({ preview, exit }: { preview?: State; exit?: () => void }) {
     else save(next);
   }
   async function signOut() {
+    sessionStorage.removeItem("assembly");
     await api("logout");
     location.replace("/");
   }
@@ -521,7 +526,13 @@ function Machine({ preview, exit }: { preview?: State; exit?: () => void }) {
           )}
         </div>
         {note}
-        <Controls s={state} busy={busy} refresh={refresh} run={run} />
+        <Controls
+          beep={sound}
+          s={state}
+          busy={busy}
+          refresh={refresh}
+          run={run}
+        />
       </main>
     );
   return (

@@ -23,6 +23,7 @@ export type Config = {
   stations: Post[][];
 };
 export type State = {
+  corrections?: Array<{ id: string; occurred: string; description: string }>;
   phase: "Practice" | "Open" | "Closed";
   role?: "station" | "teacher" | "moderator" | "gate" | "setup";
   frozen?: boolean;
@@ -54,7 +55,7 @@ export type State = {
   pending?: string[];
 };
 export const initial: State = {
-  school: "School Elections",
+  school: "Your School",
   title: "Student Council Election",
   phase: "Practice",
 };

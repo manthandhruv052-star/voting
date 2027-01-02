@@ -1,0 +1,313 @@
+.machine.editor {
+  display: block;
+  margin: 0;
+  padding-bottom: 60px;
+}
+.editor.darkInk {
+  color: var(--ink);
+}
+.editorBar,
+.edrow,
+.deskHead,
+.postHeader,
+.editor .option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.editorBar,
+.deskHead,
+.postHeader {
+  justify-content: space-between;
+}
+.editorBar {
+  padding: 12px 4vw;
+  background: white;
+  color: var(--ink);
+  border-bottom: 1px solid #bcc1c8;
+}
+.editorBar :is(img, svg) {
+  width: 42px;
+  height: 46px;
+  object-fit: contain;
+}
+.editorBar strong {
+  overflow-wrap: anywhere;
+}
+.editorBar span,
+.addrow span {
+  font-size: 17px;
+  color: var(--grey);
+}
+.editorBar [role="status"] {
+  color: #096236;
+}
+.editor .desk {
+  width: min(92vw, 1360px);
+  margin: auto;
+}
+.editor nav {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  background: white;
+  border-radius: 14px;
+  padding: 6px;
+  margin-top: 24px;
+}
+.editor nav button {
+  font-size: 18px;
+  min-height: 54px;
+  border-radius: 9px;
+}
+.editor nav button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 7px;
+  box-shadow:
+    inset 0 0 0 3px currentColor,
+    inset 0 0 0 5px #80808088;
+}
+.editor nav button:hover {
+  filter: brightness(0.92);
+}
+.editor .minor,
+.editor .key {
+  border-radius: 9px;
+  padding: 10px 17px;
+  white-space: nowrap;
+  font-size: 17px;
+  min-height: 43px;
+}
+.editor .minor {
+  background: white;
+  color: var(--ink);
+  border: 1px solid #9ba5b0;
+  box-shadow: 0 2px #909aa5;
+}
+.editor .minor:hover:enabled {
+  background: #edf4ff;
+  border-color: var(--blue);
+}
+.editor button:disabled {
+  opacity: 0.5;
+}
+.deskHead {
+  margin: 24px 0 18px;
+}
+.editor .case {
+  text-align: left;
+  margin-bottom: 30px;
+}
+.editor .postEditor {
+  padding: 22px 26px;
+}
+.editor .hiddenPost {
+  background: #d4d8dc;
+  border-style: dashed;
+}
+.editor textarea {
+  display: block;
+  field-sizing: content;
+  resize: none;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-weight: 720;
+  color: inherit;
+  padding: 4px 6px;
+}
+.editor textarea:read-write:hover {
+  border: 1px dashed #84919f;
+  background: #ffffff99;
+}
+.editor textarea:focus {
+  background: white;
+}
+.postHeader textarea,
+.preferences textarea {
+  font-size: clamp(25px, 2.2vw, 36px);
+}
+.editor .people {
+  margin-top: 18px;
+  grid-template-rows: auto;
+  grid-auto-rows: auto;
+}
+.editor .person {
+  align-items: center;
+  gap: 10px;
+  padding: 14px 10px;
+}
+.editor .person[draggable="true"] {
+  cursor: grab;
+}
+.editor .photoTarget {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4/5;
+  background: #edf1f5;
+  border-radius: 8px;
+  width: min(63%, 154px);
+  overflow: hidden;
+  flex: none;
+  font-size: 17px;
+  color: #334155;
+}
+.editor .photoTarget:has(span) {
+  border: 2px dashed #8692a0;
+}
+.photoTarget img,
+.photoTarget svg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.editor .photoTarget input {
+  position: absolute;
+  inset: 0;
+  font-size: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+}
+.editor .photoTarget:has(input):is(:hover, :focus-within) {
+  outline: 3px solid var(--blue);
+}
+.editor .identity {
+  width: 100%;
+  min-width: 0;
+}
+.editor .wide textarea {
+  text-align: center;
+}
+.editor .identity textarea:last-child {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--grey);
+}
+.editor .tools {
+  gap: 6px;
+  margin-top: auto;
+}
+.editor .tools button {
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 16px;
+}
+.editor .dense .photoTarget {
+  width: 80px;
+}
+.editor .dense .tools {
+  margin: auto 0;
+}
+.editor .addrow {
+  margin-top: 18px;
+}
+.editor .preferences {
+  display: grid;
+  gap: 18px;
+}
+.preferences .photoTarget {
+  width: 100px;
+  aspect-ratio: 1;
+  padding: 10px;
+}
+.preferences .edrow > div {
+  flex: 1;
+}
+.preferences h3 {
+  margin: 0;
+}
+.preferences > h3,
+.preferences .option {
+  padding-top: 20px;
+  border-top: 1px solid #b0bac3;
+}
+.preferences form input {
+  margin: 0;
+  max-width: 540px;
+}
+.editor .crop {
+  border: 0;
+  border-radius: 20px;
+  padding: 26px;
+  width: min(440px, 95vw);
+  color: var(--ink);
+}
+.editor .crop::backdrop {
+  background: #0e1422b8;
+}
+.crop canvas {
+  display: block;
+  touch-action: none;
+  width: min(100%, 38vh);
+  height: auto;
+  cursor: move;
+  margin: 16px auto;
+  border-radius: 6px;
+  background: #eee;
+}
+.crop .edrow {
+  justify-content: space-between;
+  margin-top: 20px;
+}
+.editor .crop h2 {
+  font-size: 28px;
+  font-weight: 740;
+}
+.saveError,
+.lockNote {
+  background: #fff4ce;
+  color: var(--ink);
+  padding: 16px;
+  border-radius: 10px;
+  margin-top: 16px;
+}
+.saveError {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.machine img.portrait {
+  aspect-ratio: 4/5;
+  object-fit: contain;
+}
+@media (max-width: 1150px) {
+  .editor .dense,
+  .editor .wide {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .editor .dense {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 810px) {
+  .editor nav {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .editor .edrow,
+  .editor .postHeader,
+  .editorBar,
+  .editor .dense .person {
+    flex-wrap: wrap;
+  }
+  .editor .wide {
+    grid-template-columns: 1fr;
+  }
+  .editor .edrow {
+    gap: 6px;
+  }
+  .editor .minor {
+    padding: 8px;
+    font-size: 15px;
+  }
+  .editor .postEditor {
+    padding: 16px;
+  }
+}

@@ -7,7 +7,7 @@ Keep all seven values private. Do not paste them into chat, a GitHub issue, a sc
 ### 1. Supabase
 
 1. If a dedicated project already exists, open it in the [Supabase dashboard](https://supabase.com/dashboard). Otherwise click **New project**, choose your organization and the Free plan, choose a name, generate and securely save a database password, select a nearby region and click **Create new project**. Stop if the dashboard quotes a cost you do not want.
-2. Wait for Healthy. Click **SQL Editor → New query**. On a fresh project run [001_schema.sql](supabase/migrations/001_schema.sql), then [002_machine.sql](supabase/migrations/002_machine.sql) in separate queries. Copy each complete file using GitHub’s Copy raw file button. Do not repeat completed migrations. These files target a fresh dedicated project, not an installation of the old prototype.
+2. Wait for Healthy. Click **SQL Editor → New query**. On a fresh project run [001_schema.sql](supabase/migrations/001_schema.sql), [002_machine.sql](supabase/migrations/002_machine.sql), then [the ballot editor migration](supabase/migrations/20270102044458_ballot_editor.sql) in separate queries. Copy each complete file using GitHub’s Copy raw file button. Do not repeat completed migrations. These files target a fresh dedicated project, not an installation of the old prototype.
 3. For the first teacher only, open a new SQL query. Replace the example below with the school-approved teacher’s lowercase email and click **Run**. This gives that teacher authority to open, close, view results and delete an election. Skip if already registered.
 
 ```sql
@@ -43,7 +43,7 @@ insert into election.teachers(email,approved) values ('teacher@example.org',true
 
 ### 4. Rehearsal and election day
 
-1. Select Moderator on the initial screen. Use the moderator password to upload the crest and candidates, check all five stations and save. Keep candidate images under 4 MB. New teacher registrations require approval in election controls.
+1. Select Moderator on the initial screen. Use the moderator password to upload the crest and candidates, check all five stations and save. Use JPG, PNG or WebP files up to 10 MB. Drag and zoom to fit the portrait, then choose Save photo. Text saves on Enter or when you leave the field. Escape cancels the edit. Practice ballot edits clear practice totals. Finish or cancel active practice ballots before editing. Preview ballot never records votes. The moderator session expires after 30 minutes of inactivity. New teacher registrations require approval in election controls.
 2. On a separate teacher browser profile enter the machine password, registered email and code. Use **Election controls and results**. A backup code from Moderator only sets up a station. Each new backup code invalidates the previous one.
 3. Start each laptop with the machine password, email and code. Select a different station on each. Confirm a takeover only when replacing a laptop. The first ballot uses the startup unlock. After casting, unlock each next ballot separately. Rehearse with all five laptops and check the sound.
 4. Use **Prepare to open voting**. Correct any listed issues. Preparation clears practice votes and freezes the stations. Check the zeros, then type OPEN. Keep a separate attendance checklist for each station. The machine counts ballots, not individual students.
@@ -59,4 +59,12 @@ For the additional HTTP integration check, build first and run the following in 
 ```powershell
 $env:TEST_NEXT_ROUTES='1'
 npm test
+```
+
+For the moderator walkthrough, install Chrome and run the following after building. The test uses disposable data, two browser sessions, and synthetic images. Screenshots are saved in `.test-output`.
+
+```powershell
+$env:TEST_EDITOR='1'
+node --test tests/backend.mjs
+Remove-Item Env:TEST_EDITOR
 ```

@@ -5,7 +5,7 @@ export async function api(
   p: Record<string, unknown> = {},
   image?: Blob,
 ) {
-  const res = await fetch("/api/election", {
+  const res = await fetch("/api/election" + (image ? "?target=" + op : ""), {
     method: "POST",
     cache: "no-store",
     headers: {
@@ -17,6 +17,9 @@ export async function api(
   });
   const data = await res.json();
   if (!res.ok || data.error)
-    throw Object.assign(Error(data.error || "Connection interrupted."),{wait:data.wait, rejected:res.status<500});
+    throw Object.assign(Error(data.error || "Connection interrupted."), {
+      wait: data.wait,
+      rejected: res.status < 500,
+    });
   return data;
 }

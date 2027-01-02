@@ -143,15 +143,11 @@ export async function POST(req: NextRequest) {
     const ip = process.env.VERCEL
       ? req.headers.get("x-real-ip") || "unknown"
       : "local";
-    const limited = async (key: string, max: number) =>
-      !(await run("limit", { key: digest("limit:" + key), max })).ok;
-    const slow = () =>
-      fail("Too many attempts. Wait five minutes and try again.", 429);
     const type = req.headers.get("content-type");
     if (type?.startsWith("image/")) {
-      const s = await run("status");
-      if (s.role !== "moderator" || s.phase !== "Practice" || s.frozen)
-        return fail("No access.", 403);
+      const target =
+        req.nextUrl.searchParams.get("target") === "crest" ? "crest" : "photo";
+      if (!(await run("upload", { target })).ok) return fail("No access.", 403);
       const bytes = await req.arrayBuffer();
       if (bytes.byteLength > 4000000) return fail("Use an image under 4 MB.");
       const input = sharp(Buffer.from(bytes), { limitInputPixels: 30000000 });
@@ -162,7 +158,10 @@ export async function POST(req: NextRequest) {
       const file = randomUUID() + ".webp";
       const data = await input
         .rotate()
-        .resize(540, 540, { fit: "cover", position: "attention" })
+        .resize(800, target === "crest" ? 800 : 1000, {
+          fit: "cover",
+          position: "attention",
+        })
         .webp({ quality: 87 })
         .toBuffer();
       const { error } = await db.storage
@@ -176,27 +175,6 @@ export async function POST(req: NextRequest) {
       .record(z.string(), z.unknown())
       .parse(await req.json()) as Record<string, any>;
     const op = b.op;
-    const password = async (secret: string) => {
-      if (
-        await limited(
-          op === "admin"
-            ? "admin:" + ip
-            : "machine:" + digest(req.cookies.get(cookie)?.value || ip),
-          op === "admin" ? 10 : 150,
-        )
-      )
-        return slow();
-      if (
-        typeof b.password !== "string" ||
-        !timingSafeEqual(
-          Buffer.from(digest(secret)),
-          Buffer.from(digest(b.password)),
-        )
-      ) {
-        if (await limited("failed:" + ip, 15)) return slow();
-        return fail("Incorrect password.", 403);
-      }
-    };
     const login = async (action: string, p: Record<string, unknown>) => {
       const raw = randomBytes(32).toString("hex");
       const result = await run(action, { ...p, new: digest("session:" + raw) });
@@ -276,11 +254,29 @@ export async function POST(req: NextRequest) {
       response.cookies.delete(cookie);
       return response;
     }
-    if (op === "admin")
-      return (
-        (await password(process.env.MODERATOR_PASSWORD!)) ||
-        (await login(op, {}))
+    if (op === "touch") return reply(await run(op));
+    if (op === "admin") {
+      const valid = timingSafeEqual(
+        Buffer.from(digest(process.env.MODERATOR_PASSWORD!)),
+        Buffer.from(digest(z.string().max(512).parse(b.password))),
       );
+      return await login("moderator_login", {
+        device: digest("device:" + (req.cookies.get("device")?.value || ip)),
+        valid,
+      });
+    }
+    if (op === "correct") {
+      const field = z.enum(["photo", "name"]).parse(b.field);
+      return reply(
+        await run(op, {
+          id: z.uuidv4().parse(b.id),
+          field,
+          confirmed: b.confirmed === true,
+          old: z.string().max(90).parse(b.old),
+          value: (field === "name" ? name : asset).parse(b.value),
+        }),
+      );
+    }
     if (["request", "verify", "invite", "remove", "approve"].includes(op)) {
       const email = z
         .email()

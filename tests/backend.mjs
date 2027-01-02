@@ -33,7 +33,11 @@ test("PostgreSQL school machine", async (t) => {
   await sql(
     "create role anon;create role authenticated;create role service_role;create schema storage;create table storage.buckets(id text,name text,public boolean);create table storage.objects(bucket_id text,name text)",
   );
-  for (const file of ["001_schema", "002_machine"])
+  for (const file of [
+    "001_schema",
+    "002_machine",
+    "20270102044458_ballot_editor",
+  ])
     await sql(await readFile("supabase/migrations/" + file + ".sql", "utf8"));
   const call = async (op, tok, p = {}, db = pool) =>
     (
@@ -100,16 +104,48 @@ test("PostgreSQL school machine", async (t) => {
       );
     },
   );
-  await call("admin", "", { new: "m" });
+  await t.test(
+    "moderator cooldown, idle expiry and no privilege for other sessions",
+    async () => {
+      for (let i = 1; i <= 5; i++)
+        assert.equal(
+          (await call("moderator_login", "", { device: "test", valid: false }))
+            .wait,
+          i === 5 ? 30 : 0,
+        );
+      assert.ok(
+        (
+          await call("moderator_login", "", {
+            device: "test",
+            valid: true,
+            new: "blocked",
+          })
+        ).wait,
+      );
+      await call("moderator_login", "", {
+        device: "extra",
+        valid: true,
+        new: "short",
+      });
+      await sql(
+        "update election.sessions set expires=now()-interval '1 second' where token='short'",
+      );
+      assert.equal((await call("touch", "short")).ok, false);
+      assert.ok((await call("correct", "teacher")).error);
+    },
+  );
+  await call("moderator_login", "", { new: "m", device: "main", valid: true });
   const m = await status("m"),
     config = m.config;
-  for (const p of config.stations.flat())
-    p.candidates = [1, 2].map((n) => ({
-      id: randomUUID(),
-      name: "Test " + n,
-      photo: "photo",
-      hidden: false,
-    }));
+  const editor = process.env.TEST_EDITOR === "1";
+  if (!editor)
+    for (const p of config.stations.flat())
+      p.candidates = [1, 2].map((n) => ({
+        id: randomUUID(),
+        name: "Test " + n,
+        photo: "photo",
+        hidden: false,
+      }));
   await sql("insert into storage.objects values('election-images','photo')");
   assert.ok((await call("save", "m", { config, version: m.version })).ok);
   const control = async (op, p = {}) =>
@@ -123,7 +159,7 @@ test("PostgreSQL school machine", async (t) => {
     assert.ok((await call("open", tok)).error);
   };
   const choices = (i) => config.stations[i].map((p) => p.candidates[0].id);
-  if (process.env.TEST_NEXT_ROUTES === "1")
+  if (editor || process.env.TEST_NEXT_ROUTES === "1")
     await t.test(
       "Next.js HTTP routes with temporary PostgreSQL and local RPC transport",
       async () => {
@@ -131,7 +167,33 @@ test("PostgreSQL school machine", async (t) => {
           await new Promise((r) => server.listen(0, "127.0.0.1", r));
           return "http://127.0.0.1:" + server.address().port;
         };
+        const files = new Map();
         const rpc = createServer(async (req, res) => {
+          if (req.url.startsWith("/storage/v1/")) {
+            const file = new URL(req.url, "http://localhost").pathname
+              .split("/")
+              .at(-1);
+            if (req.method === "GET") {
+              res.setHeader("Content-Type", "image/webp");
+              res.end(files.get(file));
+              return;
+            }
+            const chunks = [];
+            for await (const buf of req) chunks.push(buf);
+            files.set(file, Buffer.concat(chunks));
+            await sql(
+              "insert into storage.objects values('election-images',$1)",
+              [file],
+            );
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+              JSON.stringify({
+                Key: "election-images/" + file,
+                Id: randomUUID(),
+              }),
+            );
+            return;
+          }
           let body = "";
           for await (const buf of req) body += buf;
           const { op, tok, p } = JSON.parse(body);
@@ -157,6 +219,15 @@ test("PostgreSQL school machine", async (t) => {
         const server = createServer(app.getRequestHandler());
         const url = await listen(server);
         try {
+          if (editor) {
+            const { exercise } = await import("./ui/editor.mjs");
+            await exercise(url, admin, password, files);
+            assert.equal(
+              (await sql("select count(*) from election.votes"))[0].count,
+              "0",
+            );
+            return;
+          }
           function browser() {
             const cookies = new Map();
             return async (op, params = {}, origin = url) => {
@@ -185,6 +256,7 @@ test("PostgreSQL school machine", async (t) => {
           }
           const mod = browser(),
             laptop = browser();
+          assert.ok((await mod("admin", { password: "incorrect" })).error);
           assert.ok((await mod("admin", { password: admin })).ok);
           const { code } = await mod("issue");
           assert.match(code, /^\d{6}$/);
@@ -227,6 +299,7 @@ test("PostgreSQL school machine", async (t) => {
         }
       },
     );
+  if (editor) return;
   await t.test(
     "backup session cannot manage, refresh resumes, password delay, cancellation, replay protection",
     async () => {
@@ -268,6 +341,48 @@ test("PostgreSQL school machine", async (t) => {
   const z = await control("zero");
   assert.deepEqual(Object.values(z.totals), Array(20).fill(0));
   assert.ok((await control("open", { confirm: "OPEN" })).ok);
+  await t.test(
+    "open edits require confirmation, only change name or photo, and are logged",
+    async () => {
+      const c = config.stations[1][0].candidates[0];
+      const edit = { id: c.id, field: "name", old: c.name, value: "Corrected" };
+      assert.ok(
+        (
+          await call("save", "m", {
+            config,
+            version: (await status("m")).version,
+          })
+        ).error,
+      );
+      assert.ok((await call("correct", "m", edit)).error);
+      assert.ok(
+        (
+          await call("correct", "m", {
+            ...edit,
+            field: "grade",
+            confirmed: true,
+          })
+        ).error,
+      );
+      assert.ok((await call("correct", "m", { ...edit, confirmed: true })).ok);
+      await sql(
+        "insert into storage.objects values('election-images','new.webp')",
+      );
+      assert.ok(
+        (
+          await call("correct", "m", {
+            id: c.id,
+            field: "photo",
+            old: "photo",
+            value: "new.webp",
+            confirmed: true,
+          })
+        ).ok,
+      );
+      assert.equal((await status("m")).corrections.length, 2);
+      assert.equal((await status("m")).totals, undefined);
+    },
+  );
   const tickets = [];
   tickets.push(
     await call("unlock", "s0", {
@@ -331,6 +446,8 @@ test("PostgreSQL school machine", async (t) => {
     async () => {
       assert.ok((await control("results")).error);
       await control("close", { confirm: "CLOSE" });
+      assert.ok((await call("correct", "m", { confirmed: true })).error);
+      assert.ok((await call("upload", "m", { target: "photo" })).error);
       assert.ok((await control("reopen")).ok);
       await control("close", { confirm: "CLOSE" });
       assert.equal((await status("teacher")).totals, undefined);

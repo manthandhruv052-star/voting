@@ -4,7 +4,7 @@ import "@fontsource-variable/sometype-mono/wght.css";
 import "./machine.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, photoUrl } from "./client";
-import { names, initial, type State } from "./model";
+import { names, initial, visible, type State } from "./model";
 import { Management } from "./Management";
 import { Controls } from "./Controls";
 const colours = ["#1D2433", "#A8141A", "#153F94", "#0C5F36", "#F2B705"];
@@ -47,19 +47,8 @@ function sound(long = false) {
 }
 function Crest() {
   return (
-    <svg className="crest" aria-hidden viewBox="0 0 100 110">
-      <path fill="#1d2433" d="M4 15 50 2l46 13v41q-4 32-46 52Q8 88 4 56Z" />
-      <path
-        stroke="#f2b705"
-        strokeWidth="3"
-        fill="none"
-        d="M11 21 50 10l39 11v33q-2 27-39 46Q13 81 11 54Z"
-      />
-      <path fill="#f2b705" d="m50 21 4 9 10 1-8 7 2 9-8-5-9 5 2-9-8-7 11-1Z" />
-      <path
-        fill="#fff"
-        d="M23 48q13-3 25 5v27q-11-8-25-6Zm54 0q-13-3-25 5v27q11-8 25-6Z"
-      />
+    <svg className="crest" viewBox="0 0 80 90" aria-hidden>
+      <path fill="#1d2433" d="M40 3 75 14V43Q75 70 40 87Q5 70 5 43V14Z" />
     </svg>
   );
 }
@@ -75,10 +64,13 @@ function Photo({ file }: { file: string }) {
     </svg>
   );
 }
-export default function Machine() {
-  const [view, go] = useState<View>("password"),
-    [id, pick] = useState(0),
-    [state, save] = useState<State>(initial),
+export default function Page() {
+  return <Machine />;
+}
+function Machine({ preview, exit }: { preview?: State; exit?: () => void }) {
+  const [view, go] = useState<View>(preview ? "ballot" : "password"),
+    [id, pick] = useState(preview?.station ?? 0),
+    [state, save] = useState<State>(preview || initial),
     [busy, wait] = useState(false),
     [cooldown, delay] = useState(0);
   const mode = state.phase,
@@ -229,6 +221,10 @@ export default function Machine() {
     }
   }
   function back() {
+    if (preview && !index && !editing) {
+      exit?.();
+      return;
+    }
     warn("");
     if (editing) {
       edit(false);
@@ -240,6 +236,10 @@ export default function Machine() {
     }
   }
   async function cast() {
+    if (preview) {
+      screen("printing");
+      return;
+    }
     if (sending.current) return;
     sending.current = true;
     try {
@@ -266,7 +266,7 @@ export default function Machine() {
       fs = () => expand(!!document.fullscreenElement);
     update();
     fs();
-    void run(async () => load(await api("status")));
+    if (!preview) void run(async () => load(await api("status")));
     const restore = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload();
     };
@@ -326,7 +326,7 @@ export default function Machine() {
     return () => clearInterval(timer);
   }, [view]);
   useEffect(() => {
-    if (!voting) return;
+    if (!voting || preview) return;
     let timer: ReturnType<typeof setTimeout>;
     const reset = () => {
       clearTimeout(timer);
@@ -390,6 +390,10 @@ export default function Machine() {
     }
     if (view === "done") {
       const timer = setTimeout(() => {
+        if (preview) {
+          exit?.();
+          return;
+        }
         lock();
         void run(async () => load(await api("status")));
       }, 4000);
@@ -476,7 +480,34 @@ export default function Machine() {
       </button>
     </form>
   );
-  if ((view === "moderator" || view === "results") && state.config)
+  if (view === "moderator" && state.role === "moderator" && state.config)
+    return (
+      <Management
+        s={state}
+        signOut={signOut}
+        preview={(station, config, exit) => {
+          const posts = visible(config.stations[station]).filter(
+            (p) => p.candidates.length > 1,
+          );
+          if (config.nota)
+            for (const p of posts)
+              p.candidates.push({
+                id: "none",
+                name: "None of these",
+                photo: "",
+                hidden: false,
+                none: true,
+              });
+          return (
+            <Machine
+              preview={{ ...initial, phase: state.phase, station, posts }}
+              exit={exit}
+            />
+          );
+        }}
+      />
+    );
+  if (view === "results" && state.config)
     return (
       <main>
         <div className="actions">
@@ -490,11 +521,7 @@ export default function Machine() {
           )}
         </div>
         {note}
-        {state.role === "moderator" ? (
-          <Management s={state} busy={busy} refresh={refresh} run={run} />
-        ) : (
-          <Controls s={state} busy={busy} refresh={refresh} run={run} />
-        )}
+        <Controls s={state} busy={busy} refresh={refresh} run={run} />
       </main>
     );
   return (
@@ -502,8 +529,12 @@ export default function Machine() {
       className={"machine " + (common ? "neutral" : id === 4 ? "yellow" : "")}
       style={{ backgroundColor: colours[common ? 0 : id] }}
     >
-      {mode === "Practice" && (
-        <div className="practice">PRACTICE, votes do not count</div>
+      {preview ? (
+        <div className="practice">Preview · No votes are saved</div>
+      ) : (
+        mode === "Practice" && (
+          <div className="practice">PRACTICE, votes do not count</div>
+        )
       )}
       <div className="unit">
         {common ? title : <div className="stationTitle">{station}</div>}
@@ -794,7 +825,9 @@ export default function Machine() {
             <div className="box">Sealed ballot box</div>
             <h2 aria-live="polite">
               {view === "done"
-                ? "Your vote is recorded. Please go to the next station."
+                ? preview
+                  ? "Preview complete. No vote was saved."
+                  : "Your vote is recorded. Please go to the next station."
                 : "Printing your ballot…"}
             </h2>
           </section>
@@ -819,15 +852,19 @@ export default function Machine() {
               End station session
             </button>
           )}
-          {voting && (
-            <button
-              onClick={() => {
-                cancel(true);
-                screen("timeout");
-              }}
-            >
-              Cancel ballot
-            </button>
+          {preview ? (
+            <button onClick={exit}>Exit preview</button>
+          ) : (
+            voting && (
+              <button
+                onClick={() => {
+                  cancel(true);
+                  screen("timeout");
+                }}
+              >
+                Cancel ballot
+              </button>
+            )
           )}
         </div>
       </div>

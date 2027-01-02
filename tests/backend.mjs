@@ -6,6 +6,7 @@ import { join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 test("PostgreSQL school machine", async (t) => {
   const opts = { user: "postgres", password: randomUUID(), port: 55439 };
   const server = new EmbeddedPostgres({
@@ -122,6 +123,110 @@ test("PostgreSQL school machine", async (t) => {
     assert.ok((await call("open", tok)).error);
   };
   const choices = (i) => config.stations[i].map((p) => p.candidates[0].id);
+  if (process.env.TEST_NEXT_ROUTES === "1")
+    await t.test(
+      "Next.js HTTP routes with temporary PostgreSQL and local RPC transport",
+      async () => {
+        const listen = async (server) => {
+          await new Promise((r) => server.listen(0, "127.0.0.1", r));
+          return "http://127.0.0.1:" + server.address().port;
+        };
+        const rpc = createServer(async (req, res) => {
+          let body = "";
+          for await (const buf of req) body += buf;
+          const { op, tok, p } = JSON.parse(body);
+          const result = await call(op, tok, p);
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(result));
+        });
+        const password = randomUUID(),
+          admin = randomUUID();
+        Object.assign(process.env, {
+          SUPABASE_URL: await listen(rpc),
+          SUPABASE_SECRET_KEY: randomUUID(),
+          SESSION_SECRET: randomUUID(),
+          MACHINE_PASSWORD: password,
+          MODERATOR_PASSWORD: admin,
+          GMAIL_USER: "test@example.org",
+          GMAIL_APP_PASSWORD: randomUUID(),
+          NODE_ENV: "production",
+        });
+        const next = (await import("next")).default;
+        const app = next({ dev: false });
+        await app.prepare();
+        const server = createServer(app.getRequestHandler());
+        const url = await listen(server);
+        try {
+          function browser() {
+            const cookies = new Map();
+            return async (op, params = {}, origin = url) => {
+              const r = await fetch(url + "/api/election", {
+                method: "POST",
+                headers: {
+                  origin,
+                  "content-type": "application/json",
+                  "x-school": "1",
+                  cookie: [...cookies.values()].join("; "),
+                },
+                body: JSON.stringify({ op, ...params }),
+              });
+              for (const cookie of r.headers.getSetCookie()) {
+                if (op === "logout") {
+                  assert.match(cookie, /^school-session=;.*1970/);
+                  cookies.delete("school-session");
+                  continue;
+                }
+                assert.match(cookie, /HttpOnly/i);
+                assert.match(cookie, /Secure/i);
+                cookies.set(cookie.split("=")[0], cookie.split(";")[0]);
+              }
+              return r.json();
+            };
+          }
+          const mod = browser(),
+            laptop = browser();
+          assert.ok((await mod("admin", { password: admin })).ok);
+          const { code } = await mod("issue");
+          assert.match(code, /^\d{6}$/);
+          assert.ok((await laptop("status", {}, "https://example.org")).error);
+          await laptop("status");
+          assert.ok((await laptop("gate", { password: "incorrect" })).error);
+          assert.ok((await laptop("gate", { password })).ok);
+          assert.equal(
+            (await laptop("request", { email: "unregistered@example.org" }))
+              .message,
+            "If this email is registered, a code is on its way.",
+          );
+          assert.ok((await laptop("redeem", { code })).ok);
+          const b = await laptop("assign", { station: 4 });
+          assert.equal(b.role, "station");
+          const cancel = await laptop("cancel", { password, grant: b.grant });
+          const active = await laptop("unlock", {
+            password,
+            lock: cancel.lock,
+          });
+          assert.ok(active.grant);
+          assert.equal((await laptop("status")).grant, active.grant);
+          const payload = { grant: active.grant, choices: choices(4) };
+          assert.equal((await laptop("cast", payload)).status, "recorded");
+          assert.equal(
+            (await laptop("cast", payload)).status,
+            "already recorded",
+          );
+          await laptop("logout");
+          assert.equal((await laptop("status")).role, undefined);
+          await sql(
+            "delete from election.votes;delete from election.permissions;update election.stations set cancelled=0,ballots=0",
+          );
+        } finally {
+          server.closeAllConnections();
+          server.close();
+          rpc.closeAllConnections();
+          rpc.close();
+          await app.close();
+        }
+      },
+    );
   await t.test(
     "backup session cannot manage, refresh resumes, password delay, cancellation, replay protection",
     async () => {

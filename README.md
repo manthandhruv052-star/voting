@@ -53,3 +53,10 @@ insert into election.teachers(email,approved) values ('teacher@example.org',true
 ### Local verification
 
 Use Node 24, run npm ci, then npm test and npm run build. The database suite starts a temporary local PostgreSQL instance on port 55439 and supplies a test-only storage catalog. It never uses the hosted election database.
+
+For the additional HTTP integration check, build first and run the following in PowerShell. The test uses the compiled Next.js routes with a local replacement for Supabase's HTTP transport. No email is sent.
+
+```powershell
+$env:TEST_NEXT_ROUTES='1'
+npm test
+```
